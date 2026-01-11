@@ -1,0 +1,51 @@
+from langchain_community.llms import Ollama
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from config import settings
+import time
+
+class SimpleLLMChain:
+    def __init__(self):
+        self.llm = Ollama(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            temperature=settings.temperature,
+            num_thread=settings.num_thread,
+            num_ctx=settings.num_ctx,
+            top_k=settings.top_k,
+            top_p=settings.top_p,
+        )
+
+        self.prompt_template = ChatPromptTemplate.from_messages([
+            ("system", """Ты - полезный AI-ассистент, который отвечает на русском языке.
+Отвечай точно, информативно и дружелюбно.
+Если не знаешь ответа - так и скажи."""),
+            ("human", "{question}")
+        ])
+
+        self.chain = self.prompt_template | self.llm | StrOutputParser()
+        print(f"✅ Модель {settings.ollama_model} загружена (CPU режим)")
+
+    def invoke(self, question: str) -> str:
+        """Простой вызов модели"""
+        try:
+            start = time.time()
+            response = self.chain.invoke({"question": question})
+            elapsed = time.time() - start
+
+            words = len(response.split())
+            print(f"⏱️  Ответ за {elapsed:.1f}с (~{words/elapsed:.1f} слов/сек)")
+
+            return response
+        except Exception as e:
+            return f"Ошибка: {str(e)}"
+
+    def stream(self, question: str):
+        """Потоковый ответ"""
+        try:
+            for chunk in self.chain.stream({"question": question}):
+                yield chunk
+        except Exception as e:
+            yield f"Ошибка: {str(e)}"
+
+llm_chain = SimpleLLMChain()
