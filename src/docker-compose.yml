@@ -1,0 +1,61 @@
+version: '3.8'
+
+services:
+  rag-app:
+    build: ./rag-app
+    container_name: rag-app
+    volumes:
+      - ./rag-app/data:/app/data
+      - ./rag-app/rag_chat.py:/app/rag_chat.py
+      - ./rag-app/config.py:/app/config.py
+      - ./rag-app/ingest.py:/app/ingest.py
+      - ./chroma-data:/app/chroma_db
+      - ./models:/app/models
+      - ./hf_cache:/root/.cache/huggingface
+    environment:
+      - EMBEDDING_MODEL=BAAI/bge-m3
+      - LLM_MODEL_PATH=/app/models/qwen2.5-7b-instruct-q4_k_m.gguf
+      - CHROMA_PERSIST_DIR=/app/chroma_db
+    stdin_open: true
+    tty: true
+    command: python rag_chat.py
+#    platform: linux/amd64
+
+  api-server:
+    build: ./rag-app
+    container_name: rag-api
+    volumes:
+      - ./rag-app/api_server.py:/app/api_server.py
+      - ./rag-app/rag_chat.py:/app/rag_chat.py
+      - ./rag-app/config.py:/app/config.py
+      - ./rag-app/ingest.py:/app/ingest.py
+      - ./rag-app/data:/app/data
+      - ./chroma-data:/app/chroma_db
+      - ./models:/app/models
+      - ./hf_cache:/root/.cache/huggingface
+    environment:
+      - HF_HUB_OFFLINE=1  # Включаем офлайн режим
+      - TRANSFORMERS_OFFLINE=1  # Для transformers
+      - HF_DATASETS_OFFLINE=1  # Для datasets
+      - HF_HUB_DISABLE_TELEMETRY=1  # Отключаем телеметрию
+    ports:
+      - "8000:8000"
+    command: python api_server.py
+    depends_on:
+      - rag-app
+
+  telegram-bot:
+    build: ./rag-app
+    container_name: rag-bot
+    volumes:
+      - ./rag-app/telegram_bot.py:/app/telegram_bot.py
+      - ./rag-app/data:/app/data
+      - ./chroma-data:/app/chroma_db
+      - ./models:/app/models
+    environment:
+      - TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - API_URL=http://api-server:8000
+      - API_TIMEOUT=300
+    command: python telegram_bot.py
+    depends_on:
+      - api-server

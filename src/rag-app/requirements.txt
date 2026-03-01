@@ -1,0 +1,26 @@
+# Базовые зависимости
+numpy>=1.26.0
+python-dotenv>=1.0.0
+
+# PyTorch CPU-only (актуальная версия)
+torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+
+# HuggingFace - современные версии
+huggingface-hub>=0.27.1
+transformers>=4.48.3
+sentence-transformers>=5.2.2
+
+# LangChain - Pydantic 2 совместимые версии
+langchain==0.3.21
+langchain-community==0.3.19
+langchain-core==0.3.45
+langchain-chroma==0.2.2
+
+# Векторная БД
+chromadb>=1.0.9
+
+# Работа с документами
+pypdf>=5.4.0
+markdown>=3.7.0
+
+llama-cpp-python==0.3.16

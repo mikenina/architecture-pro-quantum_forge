@@ -1,0 +1,8 @@
+./models/*
+!./models/.gitkeep
+./chroma-data/*
+!./chroma-data/.gitkeep
+./hf_cache/*
+!./hf_cache/.gitkeep
+
+.env
