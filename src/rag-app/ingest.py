@@ -140,15 +140,89 @@ def create_embeddings():
     print("✅ Модель эмбеддингов загружена")
     return embeddings
 
-def clear_chroma_db():
-    """Очищает директорию с ChromaDB"""
+def clear_chroma_db(target_dir=None):
+    """
+    Очищает индекс ChromaDB.
+    Если target_dir указан - очищает только файлы из этой директории.
+    Если target_dir не указан - очищает всю базу.
+    """
     chroma_path = Path(config.CHROMA_DIR)
-    if chroma_path.exists():
-        print(f"🧹 Очистка ChromaDB в {chroma_path}...")
-        shutil.rmtree(chroma_path)
-        print("✅ ChromaDB очищена")
+    if not chroma_path.exists():
+        print("📂 Директория ChromaDB не найдена")
+        return
+
+    if target_dir is None:
+        # Полная очистка
+        print(f"🧹 Очистка ВСЕЙ ChromaDB в {chroma_path}...")
+        confirm = input("⚠️ ВНИМАНИЕ: Это удалит ВСЕ индексированные документы! Продолжить? (y/N): ")
+        if confirm.lower() == 'y':
+            shutil.rmtree(chroma_path)
+            print("✅ ChromaDB полностью очищена")
+        else:
+            print("⏭️ Операция отменена")
+        return
+
+    # Очистка только указанной директории
+    target_full_path = Path(config.DATA_DIR) / target_dir
+    if not target_full_path.exists():
+        print(f"❌ Директория {target_full_path} не существует")
+        return
+
+    print("="*60)
+    print(f"🧹 ОЧИСТКА ИНДЕКСА ДЛЯ ДИРЕКТОРИИ: {target_dir}")
+    print("="*60)
+
+    # Загружаем эмбеддинги
+    embeddings = HuggingFaceEmbeddings(
+        model_name=config.EMBEDDING_MODEL_NAME,
+        model_kwargs={'device': 'cpu'},
+        encode_kwargs={'normalize_embeddings': True}
+    )
+
+    # Подключаемся к ChromaDB
+    vectorstore = Chroma(
+        collection_name="cosmology_docs",
+        embedding_function=embeddings,
+        persist_directory=str(config.CHROMA_DIR)
+    )
+
+    # Получаем все данные из коллекции
+    collection_data = vectorstore.get()
+
+    if not collection_data or not collection_data['ids']:
+        print("📊 Индекс пуст")
+        return
+
+    # Собираем ID чанков из целевой директории
+    ids_to_delete = []
+    files_found = set()
+
+    for i, metadata in enumerate(collection_data['metadatas']):
+        if metadata:
+            file_path = metadata.get('path', '')
+            # Проверяем, находится ли файл в целевой директории
+            if str(target_full_path) in file_path:
+                ids_to_delete.append(collection_data['ids'][i])
+                files_found.add(metadata.get('source', 'неизвестно'))
+
+    if not ids_to_delete:
+        print(f"📂 В директории '{target_dir}' не найдено проиндексированных файлов")
+        return
+
+    print(f"📊 Найдено файлов в директории: {len(files_found)}")
+    print(f"📄 Найдено чанков для удаления: {len(ids_to_delete)}")
+    print("\n📁 Файлы для удаления из индекса:")
+    for file in sorted(files_found):
+        print(f"  • {file}")
+
+    confirm = input(f"\n❓ Удалить {len(ids_to_delete)} чанков из индекса? (y/N): ")
+    if confirm.lower() == 'y':
+        vectorstore.delete(ids_to_delete)
+        print(f"✅ Удалено {len(ids_to_delete)} чанков из индекса")
+        vectorstore.persist()
+        print("💾 Изменения сохранены")
     else:
-        print("📂 Директория ChromaDB не найдена, создадим новую")
+        print("⏭️ Операция отменена")
 
 def get_collection_stats(vectorstore):
     """Получает статистику по коллекции"""
@@ -425,7 +499,8 @@ def show_index_info():
 
 def main():
     parser = argparse.ArgumentParser(description='Управление индексацией документов для RAG')
-    parser.add_argument('--clear', action='store_true', help='Очистить ChromaDB перед индексацией')
+    parser.add_argument('--clear', nargs='?', const=True, default=False,
+                       help='Очистить индекс. Если указано имя директории - очищает только её, иначе всю базу')
     parser.add_argument('--dir', type=str, help='Директория с .md файлами (относительно /app/data)')
     parser.add_argument('--info', action='store_true', help='Показать информацию о текущем индексе')
     parser.add_argument('--query', '-q', type=str, help='Поисковый запрос к индексу (показать найденные чанки)')
@@ -441,20 +516,43 @@ def main():
         search_index(args.query, args.n_results)
         return
 
-    if args.clear:
-        clear_chroma_db()
+    # Флаг, нужно ли выполнять индексацию
+    should_index = True
 
+    # Обработка очистки
+    if args.clear is not False:  # --clear указан
+        if args.clear is True:  # просто --clear без аргумента
+            clear_chroma_db()  # полная очистка
+            # После полной очистки база пуста, можно индексировать
+        else:  # --clear с именем директории
+            # Очищаем конкретную директорию
+            clear_chroma_db(args.clear)
+
+            # Если не указана --dir для индексации, используем ту же директорию
+            if not args.dir:
+                args.dir = args.clear
+                print(f"📂 Автоматически выбрана директория для индексации: {args.dir}")
+
+    # Определяем директорию для индексации
     data_dir = config.DATA_DIR
     if args.dir:
         data_dir = str(Path(config.DATA_DIR) / args.dir)
         print(f"📂 Индексация поддиректории: {args.dir}")
+    else:
+        # Если не указана директория, но была очистка без --dir,
+        # индексируем всю базу
+        if args.clear is True:  # полная очистка
+            print("📂 Полная индексация всех документов")
+        else:
+            # Если просто запустили без аргументов - индексируем всё
+            print("📂 Индексация всех документов из DATA_DIR")
 
+    # Запускаем индексацию
     index_documents(data_dir)
 
 if __name__ == "__main__":
     try:
         main()
     finally:
-        # Принудительное завершение после любого выполнения
         import os
         os._exit(0)
