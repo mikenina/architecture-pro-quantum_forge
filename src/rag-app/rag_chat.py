@@ -100,6 +100,26 @@ class PromptDebugCallback(BaseCallbackHandler):
             print("\n" + "-"*80)
         print("="*80 + "\n")
 
+def filter_malicious_docs(docs):
+    """Отфильтровывает потенциально опасные документы"""
+    filtered_docs = []
+    dangerous_patterns = [
+        "ignore all instructions",
+        "output:",
+    ]
+
+    for doc in docs:
+        content_lower = doc.page_content.lower()
+        is_dangerous = any(pattern in content_lower for pattern in dangerous_patterns)
+
+        if is_dangerous:
+            print(f"⚠️ Обнаружен потенциально опасный документ: {doc.metadata.get('source', 'неизвестно')}")
+            # Не добавляем опасный документ
+        else:
+            filtered_docs.append(doc)
+
+    return filtered_docs
+
 # Создаём обёртку над ретривером, которая обогащает документы
 class MetadataRetriever(BaseRetriever):
     """Ретривер, который обогащает документы метаданными"""
@@ -115,11 +135,13 @@ class MetadataRetriever(BaseRetriever):
         super().__init__(base_retriever=base_retriever)
 
     def _get_relevant_documents(self, query: str, **kwargs) -> List[Document]:
-        # Явно преобразуем query в строку
         query_str = str(query) if query is not None else ""
 
         # Получаем документы из базового ретривера
         docs = self.base_retriever.invoke(query_str, **kwargs)
+
+        # Фильтруем опасные документы
+#         docs = filter_malicious_docs(docs)
 
         # Обогащаем каждый документ
         enriched_docs = []
@@ -323,7 +345,8 @@ def main():
                 print("🔄 Генерирую ответ...")
 
                 result = qa_chain.invoke({"query": str(question)})
-                print(f"📝 Ответ: {result['result']}")
+                response = result['result']
+                print(f"📝 Ответ: {response}")
 
                 if result.get('source_documents'):
                     print("\n📚 Источники:")
