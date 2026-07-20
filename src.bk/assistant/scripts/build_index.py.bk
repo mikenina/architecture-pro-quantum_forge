@@ -1,0 +1,89 @@
+"""
+Скрипт для создания векторного индекса
+Поддерживает .md файлы
+"""
+
+import sys
+import os
+import logging
+from pathlib import Path
+
+# Добавляем путь к app
+sys.path.insert(0, '/app')
+
+from app.indexing import VectorIndexBuilder
+
+def main():
+    """Основная функция создания индекса"""
+
+    # Настройка логирования
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(levelname)s - %(message)s'
+    )
+
+    print("=" * 60)
+    print("СОЗДАНИЕ ВЕКТОРНОГО ИНДЕКСА БАЗЫ ЗНАНИЙ")
+    print("=" * 60)
+
+    builder = VectorIndexBuilder()
+
+    # Проверяем наличие данных
+    if not builder.data_dir.exists():
+        print(f"❌ Директория с данными не найдена: {builder.data_dir}")
+        print("\nСоздайте директорию и добавьте файлы (.md или .txt):")
+        print("  mkdir -p data/raw")
+        print("  cp ваши_файлы.md data/raw/")
+        print("  cp ваши_файлы.txt data/raw/")
+        return 1
+
+    # Проверяем есть ли файлы
+    files = list(builder.data_dir.glob("*.md")) + list(builder.data_dir.glob("*.txt"))
+    if not files:
+        print(f"❌ В директории {builder.data_dir} нет .md или .txt файлов")
+        print("Добавьте файлы в формате .md или .txt")
+        return 1
+
+    print(f"📁 Найдено файлов: {len(files)}")
+    for file in files[:10]:
+        print(f"  • {file.name}")
+    if len(files) > 10:
+        print(f"  • ... и еще {len(files) - 10} файлов")
+
+    print(f"\n⚙️  Параметры индексации:")
+    print(f"   • Модель эмбеддингов: {builder.embedding_model_name}")
+    print(f"   • Размер чанка: {builder.chunk_size} слов")
+    print(f"   • Перекрытие: {builder.chunk_overlap} слов")
+
+    # Создаем индекс
+    try:
+        metadata = builder.build_index()
+
+        if metadata:
+            print("\n✅ ИНДЕКС УСПЕШНО СОЗДАН!")
+            print("\n📁 Директории:")
+            print(f"   • Исходные данные: {builder.data_dir}")
+            print(f"   • Обработанные чанки: {builder.processed_dir}")
+            print(f"   • Векторный индекс: {builder.vector_store_dir}")
+
+            # Проверяем сохраненные чанки
+            chunks_file = builder.processed_dir / "chunks.json"
+            if chunks_file.exists():
+                import json
+                with open(chunks_file, 'r') as f:
+                    chunks_data = json.load(f)
+                print(f"\n📊 Обработано чанков: {chunks_data['total']}")
+
+            return 0
+        else:
+            print("❌ Не удалось создать индекс")
+            return 1
+
+    except Exception as e:
+        print(f"❌ Ошибка при создании индекса: {e}")
+        import traceback
+        traceback.print_exc()
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
